@@ -308,18 +308,33 @@ impl FileListView {
         self.update_empty_label_position();
     }
 
+    fn header_height(&self) -> i32 {
+        let header = unsafe { SendMessageW(self.hwnd, LVM_GETHEADER, 0, 0) as HWND };
+        crate::utils::get_client_rect(header).bottom
+    }
+
+    pub(crate) fn minimum_height(&self) -> i32 {
+        const LVM_GETITEMSPACING: u32 = LVM_FIRST + 51;
+        const SM_CYHSCROLL: i32 = 3;
+        // The small-icon spacing gives the report row height even for an empty list.
+        let spacing = unsafe { SendMessageW(self.hwnd, LVM_GETITEMSPACING, 1, 0) };
+        let row = ((spacing >> 16) & 0xffff) as i32;
+        let scrollbar = unsafe { GetSystemMetricsForDpi(SM_CYHSCROLL, GetDpiForWindow(self.hwnd)) };
+        self.header_height() + (2 * row).max(scale(22)) + scrollbar
+    }
+
     fn update_empty_label_position(&self) {
         unsafe {
             let parent = GetParent(self.hwnd);
             if parent.is_null() { return; }
 
-            let mut rect: RECT = std::mem::zeroed();
-            GetWindowRect(self.hwnd, &mut rect);
+            let mut rect = crate::utils::get_client_rect(self.hwnd);
+            rect.top = self.header_height().min(rect.bottom);
             let mut center = POINT {
                 x: rect.left + (rect.right - rect.left) / 2,
                 y: rect.top + (rect.bottom - rect.top) / 2,
             };
-            ScreenToClient(parent, &mut center);
+            MapWindowPoints(self.hwnd, parent, &mut center, 1);
             let width = scale(300).min(rect.right - rect.left);
             let height = scale(22).min(rect.bottom - rect.top);
             SetWindowPos(
