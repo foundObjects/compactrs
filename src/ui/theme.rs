@@ -85,7 +85,11 @@ static UXTHEME_API: OnceLock<UxthemeApi> = OnceLock::new();
 // ============================================================================
 
 pub fn update_ui_scale(scale: f32) {
-    UI_SCALE.store((scale * 100.0) as u32, Ordering::Relaxed);
+    // Closing Settings reapplies the live value. Keep the handles used for font matching.
+    let percent = (scale * 100.0).round() as u32;
+    if UI_SCALE.swap(percent, Ordering::Relaxed) == percent {
+        return;
+    }
     APP_FONT_HANDLE.store(0, Ordering::Relaxed);
     ICON_FONT_HANDLE.store(0, Ordering::Relaxed);
 }
@@ -196,7 +200,7 @@ pub unsafe fn apply_flat_listview_theme(hwnd: HWND, is_dark: bool) {
     SendMessageW(hwnd, LVM_SETTEXTCOLOR, 0, text as isize);
     SendMessageW(hwnd, LVM_SETTEXTBKCOLOR, 0, bg as isize);
     
-    // Apply flat theme to header (uses custom draw for no dividers)
+    // Header text and dividers are custom drawn.
     let h_header = SendMessageW(hwnd, LVM_GETHEADER, 0, 0) as HWND;
     if !h_header.is_null() {
         allow_dark_mode_for_window(h_header, is_dark);
@@ -219,7 +223,7 @@ struct HDITEMW {
     i_order: i32, type_: u32, pv_filter: *mut std::ffi::c_void, state: u32,
 }
 
-/// Handles NM_CUSTOMDRAW for header controls to achieve flat look without dividers.
+/// Draw a flat header with visible column resize handles.
 /// Returns Some(LRESULT) if handled, None if should use default processing.
 /// This is the centralized helper - both FileListView and wrapper ListViews use this.
 pub unsafe fn handle_flat_header_customdraw(
@@ -279,6 +283,16 @@ pub unsafe fn handle_flat_header_customdraw(
         
         let text_len = text_buf.iter().position(|&c| c == 0).unwrap_or(0) as i32;
         DrawTextW(hdc, text_buf.as_ptr(), text_len, &mut text_rc, DT_FLAGS);
+
+        if rc.right > rc.left {
+            let mut divider = rc;
+            divider.left = divider.right - 1;
+            divider.top += scale(3);
+            divider.bottom -= scale(3);
+            let brush = CreateSolidBrush(if is_dark { 0x606060 } else { 0xB0B0B0 });
+            FillRect(hdc, &divider, brush);
+            DeleteObject(brush);
+        }
         
         return Some(CDRF_SKIPDEFAULT as LRESULT);
     }

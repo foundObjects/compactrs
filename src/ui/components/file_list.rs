@@ -5,17 +5,16 @@
 //! this module.
 
 use crate::types::*;
+use crate::ui::theme::scale;
+use crate::ui::wrappers::{ListColumns, ListView};
 
 use super::base::Component;
 use crate::ui::state::BatchItem;
-use crate::utils::to_wstring;
 use crate::w;
-
-const DEFAULT_PATH_WIDTH: i32 = 250;
 
 /// Define columns: (Name, Width)
 const COLUMN_DEFS: &[(&str, i32)] = &[
-    ("Path", DEFAULT_PATH_WIDTH),
+    ("Path", 250),
     ("Current", 70),
     ("Algorithm", 70),
     ("Action", 70),
@@ -46,6 +45,7 @@ pub mod columns {
 /// A high-level facade for the Win32 Virtual ListView control used to display batch items.
 pub struct FileListView {
     hwnd: HWND,
+    columns: ListColumns,
     /// Handle to the "empty state" label overlay shown when no items are present.
     hwnd_empty_label: HWND,
 }
@@ -88,7 +88,7 @@ impl FileListView {
             static_class.as_ptr(),
             empty_label_text.as_ptr(),
             WS_CHILD | WS_VISIBLE | SS_CENTER,
-            0, 0, 300, 20,
+            0, 0, 0, 0,
             parent,
             std::ptr::null_mut(),
             instance,
@@ -100,10 +100,11 @@ impl FileListView {
             SendMessageW(hwnd_empty_label, WM_SETFONT, font as usize, 1);
         }
 
-        let file_list = Self { hwnd, hwnd_empty_label };
-
-        file_list.setup_columns();
-        file_list
+        Self {
+            hwnd,
+            hwnd_empty_label,
+            columns: ListColumns::new(ListView::new(hwnd), COLUMN_DEFS),
+        }
     }}
 
     #[inline]
@@ -111,34 +112,10 @@ impl FileListView {
         self.hwnd
     }
 
-    fn setup_columns(&self) {
-        for (i, (name, width)) in COLUMN_DEFS.iter().enumerate() {
-            let name_wide = to_wstring(name);
-            let mut fmt = LVCFMT_LEFT;
-            if i == columns::START as usize {
-                fmt = LVCFMT_LEFT;
-            }
-            let col = LVCOLUMNW {
-                mask: LVCF_WIDTH | LVCF_TEXT | LVCF_FMT,
-                fmt,
-                cx: *width,
-                pszText: name_wide.as_ptr() as *mut _,
-                ..Default::default()
-            };
-            unsafe {
-                SendMessageW(
-                    self.hwnd,
-                    LVM_INSERTCOLUMNW,
-                    i as usize,
-                    &col as *const _ as isize,
-                );
-            }
-        }
-    }
-
     pub fn set_item_count(&self, count: i32) {
         unsafe {
             SendMessageW(self.hwnd, LVM_SETITEMCOUNT, count as usize, LVSICF_NOINVALIDATEALL as isize);
+            self.update_columns();
             InvalidateRect(self.hwnd, std::ptr::null_mut(), 1);
             self.update_empty_state();
         }
@@ -282,72 +259,33 @@ impl FileListView {
     pub fn set_font(&self, hfont: crate::types::HFONT) {
         unsafe {
             SendMessageW(self.hwnd, WM_SETFONT, hfont as usize, 1);
+            SendMessageW(self.hwnd_empty_label, WM_SETFONT, hfont as usize, 1);
         }
     }
 
     pub fn update_columns(&self) {
-        unsafe {
-             let mut occupied_width = 0;
-             let col_count = COLUMN_DEFS.len();
-             
-             for i in 1..col_count {
-                 let w = SendMessageW(self.hwnd, LVM_GETCOLUMNWIDTH, i, 0) as i32;
-                 if w > 0 {
-                     occupied_width += w;
-                 }
-             }
-
-             let mut client_rect: RECT = std::mem::zeroed();
-             GetClientRect(self.hwnd, &mut client_rect);
-             let list_inner_width = client_rect.right - client_rect.left;
-
-             let margin = 0;
-             let mut new_path_width = list_inner_width - occupied_width - margin;
-
-             if new_path_width < 100 {
-                 new_path_width = 100;
-             }
-             
-             SendMessageW(
-                 self.hwnd,
-                 LVM_SETCOLUMNWIDTH,
-                 0, 
-                 new_path_width as isize,
-             );
-
-             self.update_empty_label_position();
-        }
+        self.columns.update(ListView::new(self.hwnd));
+        self.update_empty_label_position();
     }
 
     fn update_empty_label_position(&self) {
         unsafe {
-            let mut list_rect: RECT = std::mem::zeroed();
-            GetWindowRect(self.hwnd, &mut list_rect);
-            
             let parent = GetParent(self.hwnd);
             if parent.is_null() { return; }
-            
-            let mut pt_top_left = POINT { x: list_rect.left, y: list_rect.top };
-            let mut pt_bottom_right = POINT { x: list_rect.right, y: list_rect.bottom };
-            ScreenToClient(parent, &mut pt_top_left);
-            ScreenToClient(parent, &mut pt_bottom_right);
-            
-            let list_width = pt_bottom_right.x - pt_top_left.x;
-            let list_height = pt_bottom_right.y - pt_top_left.y;
-            
-            const LABEL_WIDTH: i32 = 300;
-            const LABEL_HEIGHT: i32 = 20;
-            let label_x = pt_top_left.x + (list_width - LABEL_WIDTH) / 2;
-            let label_y = pt_top_left.y + (list_height - LABEL_HEIGHT) / 2;
-            
+
+            let mut rect: RECT = std::mem::zeroed();
+            GetWindowRect(self.hwnd, &mut rect);
+            let mut center = POINT {
+                x: rect.left + (rect.right - rect.left) / 2,
+                y: rect.top + (rect.bottom - rect.top) / 2,
+            };
+            ScreenToClient(parent, &mut center);
+            let width = scale(300).min(rect.right - rect.left);
+            let height = scale(22).min(rect.bottom - rect.top);
             SetWindowPos(
-                self.hwnd_empty_label,
-                std::ptr::null_mut(),
-                label_x,
-                label_y,
-                LABEL_WIDTH,
-                LABEL_HEIGHT,
-                SWP_NOZORDER,
+                self.hwnd_empty_label, HWND_TOP,
+                center.x - width / 2, center.y - height / 2,
+                width, height, SWP_NOACTIVATE,
             );
         }
     }
@@ -395,20 +333,6 @@ impl Component for FileListView {
             );
 
             self.update_columns();
-
-            const LABEL_WIDTH: i32 = 300;
-            const LABEL_HEIGHT: i32 = 20;
-            let label_x = rect.left + (width - LABEL_WIDTH) / 2;
-            let label_y = rect.top + (height - LABEL_HEIGHT) / 2;
-            SetWindowPos(
-                self.hwnd_empty_label,
-                std::ptr::null_mut(),
-                label_x,
-                label_y,
-                LABEL_WIDTH,
-                LABEL_HEIGHT,
-                SWP_NOZORDER,
-            );
         }
     }
 
@@ -539,11 +463,8 @@ unsafe extern "system" fn listview_subclass_proc(
     }
 
     if umsg == WM_NOTIFY {
-            let nmhdr = &*(lparam as *const NMHDR);
-
-            if nmhdr.code == HDN_BEGINTRACKW || nmhdr.code == HDN_DIVIDERDBLCLICKW {
-                return 1;
-            }
+        let nmhdr = &*(lparam as *const NMHDR);
+        ListColumns::on_header_notify(main_hwnd, nmhdr.code);
 
         if nmhdr.code == NM_CUSTOMDRAW {
             let header_hwnd = SendMessageW(hwnd, 0x101F, 0, 0) as HWND; 
