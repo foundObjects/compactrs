@@ -21,14 +21,16 @@ pub unsafe fn show_about_modal(parent: HWND, is_dark: bool) {
         &mut state, 
         "CompactRS_About", 
         ABOUT_TITLE, 
-        400, 
-        480,
         is_dark
     );
 }
 
 impl WindowHandler for AboutState {
     const CLOSE_ON_ESCAPE: bool = true;
+
+    fn fixed_client_size(&self) -> Option<SIZE> {
+        Some(super::base::scaled_size(400, 480))
+    }
 
     fn is_dark_mode(&self) -> bool {
         self.is_dark
@@ -39,7 +41,7 @@ impl WindowHandler for AboutState {
             use crate::ui::layout::{LayoutNode, SizePolicy::{Fixed, Flex}, AlignItems, JustifyContent};
             crate::ui::theme::set_window_frame_theme(hwnd, self.is_dark);
             
-            let client_rect = crate::utils::get_client_rect(hwnd);
+            let client_rect = self.layout_rect(hwnd);
 
             let segoe_ui_var = w!("Segoe UI Variable Display");
             let segoe_ui = w!("Segoe UI");

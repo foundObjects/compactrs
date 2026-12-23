@@ -267,6 +267,7 @@ pub struct AppState {
     
     // Settings
     pub config: AppConfig,
+    pub(crate) fit_on_restore: bool,
     pub theme: AppTheme,
     
     // Console
@@ -320,6 +321,7 @@ impl AppState {
             global_state: Arc::new(AtomicU8::new(ProcessingState::Idle as u8)),
             process_hidden_files: config.process_hidden_files,
             config,
+            fit_on_restore: false,
             theme: config.theme,
             logs: std::collections::VecDeque::with_capacity(1000),
             console_hwnd: None,
