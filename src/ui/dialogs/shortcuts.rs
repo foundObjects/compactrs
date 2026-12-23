@@ -6,7 +6,6 @@ use crate::ui::layout::{LayoutNode, SizePolicy, AlignItems};
 use crate::types::*;
 
 const SHORTCUTS_TITLE: &str = "Keyboard Shortcuts";
-const IDCANCEL: u16 = 2;
 
 struct ShortcutsState {
     is_dark: bool,
@@ -32,6 +31,8 @@ pub unsafe fn show_shortcuts_modal(parent: HWND, is_dark: bool) {
 }
 
 impl WindowHandler for ShortcutsState {
+    const CLOSE_ON_ESCAPE: bool = true;
+
     fn is_dark_mode(&self) -> bool {
         self.is_dark
     }
@@ -101,14 +102,8 @@ impl WindowHandler for ShortcutsState {
         0
     }
 
-    fn on_message(&mut self, hwnd: HWND, msg: u32, wparam: WPARAM, _lparam: LPARAM) -> Option<LRESULT> {
+    fn on_message(&mut self, _hwnd: HWND, msg: u32, _wparam: WPARAM, _lparam: LPARAM) -> Option<LRESULT> {
         unsafe {
-            // IsDialogMessageW translates Esc into a cancel command.
-            if msg == WM_COMMAND && wparam as u16 == IDCANCEL {
-                PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                return Some(0);
-            }
-
             if msg == WM_DESTROY {
                 if self.h_font_bold != std::ptr::null_mut() {
                     DeleteObject(self.h_font_bold);
